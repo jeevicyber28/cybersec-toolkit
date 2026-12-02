@@ -288,7 +288,7 @@ pytest -v --cov=app --cov-report=term-missing
 
 ---
 
-### 4. Chrome Extension Installation
+### 4. Chrome Extension Installations Setup
 1. Open Google Chrome and navigate to `chrome://extensions/`.
 2. Enable **Developer mode** (toggle in the top-right corner).
 3. Click **Load unpacked** and select the `/extension` directory inside this repository.
