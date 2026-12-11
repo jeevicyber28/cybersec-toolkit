@@ -1,5 +1,7 @@
+import ipaddress
 import socket
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, Any, List
 
@@ -139,13 +141,13 @@ def check_single_port(ip: str, port_info: Dict[str, Any], timeout: float = 0.8) 
     latency_ms = None
 
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        result = sock.connect_ex((ip, port))
-        latency_ms = round((time.time() - start_time) * 1000, 1)
-        if result == 0:
-            is_open = True
-        sock.close()
+        family = socket.AF_INET6 if ':' in ip else socket.AF_INET
+        with socket.socket(family, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            result = sock.connect_ex((ip, port))
+            latency_ms = round((time.time() - start_time) * 1000, 1)
+            if result == 0:
+                is_open = True
     except Exception:
         is_open = False
 
@@ -166,15 +168,30 @@ def audit_host_ports(host: str) -> Dict[str, Any]:
     """
     Performs non-intrusive port hygiene audit against the specified host.
     """
-    cleaned_host = host.strip().lower()
-    # Remove protocol prefix if entered
-    if '://' in cleaned_host:
-        cleaned_host = cleaned_host.split('://')[1].split('/')[0].split(':')[0]
-    else:
-        cleaned_host = cleaned_host.split('/')[0].split(':')[0]
+    raw_host = (host or '').strip().lower()
+    cleaned_host = ''
+    if raw_host:
+        try:
+            ipaddress.ip_address(raw_host.strip('[]'))
+            cleaned_host = raw_host.strip('[]')
+        except ValueError:
+            candidate = raw_host if '://' in raw_host else f'http://{raw_host}'
+            cleaned_host = urllib.parse.urlparse(candidate).hostname or ''
+
+    if not cleaned_host:
+        return {
+            'target': host,
+            'hostname': cleaned_host,
+            'ip': None,
+            'error': 'Invalid or empty target host.',
+            'open_ports_count': 0,
+            'ports': [],
+            'critical_findings': []
+        }
 
     try:
-        target_ip = socket.gethostbyname(cleaned_host)
+        addr_info = socket.getaddrinfo(cleaned_host, None, type=socket.SOCK_STREAM)
+        target_ip = addr_info[0][4][0]
     except Exception as e:
         return {
             'target': host,

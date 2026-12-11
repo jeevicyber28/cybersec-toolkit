@@ -90,7 +90,7 @@ def extract_url_features(url):
         url_with_scheme = url
 
     parsed = urlparse(url_with_scheme)
-    domain = parsed.netloc.lower().split(':')[0]
+    domain = (parsed.hostname or '').lower()
     path = parsed.path
     query = parsed.query
 

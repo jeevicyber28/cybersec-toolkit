@@ -1,3 +1,4 @@
+import ipaddress
 import socket
 import ssl
 import urllib.request
@@ -5,18 +6,37 @@ import urllib.parse
 from datetime import datetime, timezone
 from typing import Dict, Any, List
 
+
+def _is_blocked_metadata_host(hostname: str) -> bool:
+    """Block link-local cloud metadata endpoints (e.g. 169.254.169.254) from outbound probes."""
+    if not hostname:
+        return True
+    try:
+        ip_obj = ipaddress.ip_address(hostname)
+        return ip_obj.is_link_local or ip_obj.is_multicast
+    except ValueError:
+        pass
+    try:
+        for info in socket.getaddrinfo(hostname, None):
+            ip_obj = ipaddress.ip_address(info[4][0])
+            if ip_obj.is_link_local or ip_obj.is_multicast:
+                return True
+    except OSError:
+        return False
+    return False
+
 def analyze_headers_and_ssl(target: str, timeout: int = 5) -> Dict[str, Any]:
     """
     Audits HTTP Security Headers and SSL/TLS certificate configurations.
     Returns scores, grades, certificate details, and actionable remediation tips.
     """
-    # Normalize input
-    target = target.strip()
-    if not target.startswith(('http://', 'https://')):
+    # Normalize input (preserve explicit non-HTTP schemes so validation rejects them)
+    target = (target or '').strip()
+    if '://' not in target:
         target = 'https://' + target
 
     parsed = urllib.parse.urlparse(target)
-    hostname = parsed.hostname or target
+    hostname = parsed.hostname or ''
     port = parsed.port or (443 if parsed.scheme == 'https' else 80)
 
     results: Dict[str, Any] = {
@@ -31,6 +51,14 @@ def analyze_headers_and_ssl(target: str, timeout: int = 5) -> Dict[str, Any]:
         'recommendations': [],
         'error': None
     }
+
+    if parsed.scheme not in ('http', 'https') or not hostname or _is_blocked_metadata_host(hostname):
+        results['score'] = 0
+        results['grade'] = 'F'
+        results['grade_class'] = 'danger'
+        results['error'] = 'Unsupported scheme or restricted link-local/metadata target.'
+        results['warnings'].append(results['error'])
+        return results
 
     # 1. Inspect HTTP Security Headers
     try:
@@ -145,8 +173,9 @@ def analyze_headers_and_ssl(target: str, timeout: int = 5) -> Dict[str, Any]:
     }
 
     try:
+        tls_port = port if parsed.scheme == 'https' else 443
         ctx = ssl.create_default_context()
-        with socket.create_connection((hostname, 443), timeout=timeout) as sock:
+        with socket.create_connection((hostname, tls_port), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=hostname) as ssock:
                 cert = ssock.getpeercert()
                 cipher = ssock.cipher()
