@@ -11,6 +11,13 @@ def test_feature_extraction():
     assert features['entropy'] > 3.0
     assert len(vector) == 16
 
+
+def test_userinfo_url_extracts_actual_hostname_and_shortener():
+    features, _ = extract_url_features("http://paypal.com@bit.ly/verify-login")
+    assert features['at_count'] == 1
+    assert features['is_shortened'] == 1
+    assert features['domain_length'] == len('bit.ly')
+
 def test_ml_prediction_and_explanations(app):
     model_path = app.config['MODEL_PATH']
     engine = PhishingMLEngine.get_instance(model_path)

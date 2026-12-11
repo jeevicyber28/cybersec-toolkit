@@ -48,3 +48,32 @@ def test_register_validation(client):
         'confirm_password': 'short'
     }, follow_redirects=True)
     assert b'at least 8 characters' in res.data
+
+
+def test_login_blocks_open_redirects_and_allows_local_next(client):
+    client.post('/auth/register', data={
+        'username': 'redirect_user',
+        'email': 'redir@cybersec.test',
+        'password': 'StrongPassword2026!',
+        'confirm_password': 'StrongPassword2026!'
+    })
+    client.get('/auth/logout')
+
+    # Protocol-relative or backslash open redirects must fall back to /dashboard
+    for malicious_next in ['//evil.example/phish', '/\\evil.example/phish', 'https://evil.example']:
+        res = client.post(
+            f'/auth/login?next={malicious_next}',
+            data={'identifier': 'redirect_user', 'password': 'StrongPassword2026!'},
+            follow_redirects=False,
+        )
+        assert res.status_code == 302
+        assert res.headers['Location'].endswith('/dashboard')
+        client.get('/auth/logout')
+
+    ok_res = client.post(
+        '/auth/login?next=/history/',
+        data={'identifier': 'redirect_user', 'password': 'StrongPassword2026!'},
+        follow_redirects=False,
+    )
+    assert ok_res.status_code == 302
+    assert ok_res.headers['Location'].endswith('/history/')

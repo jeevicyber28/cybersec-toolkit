@@ -18,3 +18,14 @@ def test_port_scanner_route(client):
     post_resp = client.post('/port-scanner/', data={'target': '127.0.0.1'}, follow_redirects=True)
     assert post_resp.status_code == 200
     assert b'Host Audited' in post_resp.data
+
+
+def test_port_scanner_handles_empty_and_bracketed_ipv6_hosts():
+    empty_res = audit_host_ports('   ')
+    assert empty_res['ip'] is None
+    assert empty_res['error']
+
+    ipv6_res = audit_host_ports('[::1]:8080')
+    assert ipv6_res['hostname'] == '::1'
+    assert ipv6_res['ip'] == '::1'
+    assert ipv6_res['error'] is None

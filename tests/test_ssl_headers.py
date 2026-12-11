@@ -18,3 +18,14 @@ def test_ssl_headers_route(client):
     post_resp = client.post('/ssl-headers/', data={'target': 'example.com'}, follow_redirects=True)
     assert post_resp.status_code == 200
     assert b'Inspected Target' in post_resp.data
+
+
+def test_ssl_headers_blocks_link_local_metadata_ssrf():
+    res = analyze_headers_and_ssl('http://169.254.169.254/latest/meta-data/')
+    assert res['grade'] == 'F'
+    assert res['score'] == 0
+    assert res['error'] is not None
+
+    bad_scheme = analyze_headers_and_ssl('ftp://example.com')
+    assert bad_scheme['grade'] == 'F'
+    assert bad_scheme['error'] is not None
