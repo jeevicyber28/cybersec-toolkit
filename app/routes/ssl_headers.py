@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, flash
+from flask import Blueprint, render_template, request, flash, current_app
 from flask_login import current_user
 from app.services.ssl_headers_service import analyze_headers_and_ssl
 from app.models import ScanHistory
@@ -16,7 +16,8 @@ def index():
         if not target_input:
             flash('Please enter a valid domain or URL.', 'warning')
         else:
-            result = analyze_headers_and_ssl(target_input)
+            allow_private = bool(current_app.config.get('ALLOW_PRIVATE_NETWORK_SCANS', True))
+            result = analyze_headers_and_ssl(target_input, allow_private=allow_private)
 
             # Record in history if user authenticated
             if current_user.is_authenticated:

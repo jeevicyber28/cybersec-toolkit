@@ -5,6 +5,8 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, Any, List
 
+from app.services.network_guard import validate_scan_target
+
 COMMON_PORTS = [
     {
         'port': 21,
@@ -164,7 +166,7 @@ def check_single_port(ip: str, port_info: Dict[str, Any], timeout: float = 0.8) 
         'remediation': port_info['remediation']
     }
 
-def audit_host_ports(host: str) -> Dict[str, Any]:
+def audit_host_ports(host: str, allow_private: bool = True) -> Dict[str, Any]:
     """
     Performs non-intrusive port hygiene audit against the specified host.
     """
@@ -178,30 +180,19 @@ def audit_host_ports(host: str) -> Dict[str, Any]:
             candidate = raw_host if '://' in raw_host else f'http://{raw_host}'
             cleaned_host = urllib.parse.urlparse(candidate).hostname or ''
 
-    if not cleaned_host:
+    check = validate_scan_target(cleaned_host, allow_private=allow_private)
+    if not check.allowed or not check.ip:
         return {
             'target': host,
             'hostname': cleaned_host,
             'ip': None,
-            'error': 'Invalid or empty target host.',
+            'error': check.reason or 'Invalid or empty target host.',
+            'restricted': check.restricted,
             'open_ports_count': 0,
             'ports': [],
             'critical_findings': []
         }
-
-    try:
-        addr_info = socket.getaddrinfo(cleaned_host, None, type=socket.SOCK_STREAM)
-        target_ip = addr_info[0][4][0]
-    except Exception as e:
-        return {
-            'target': host,
-            'hostname': cleaned_host,
-            'ip': None,
-            'error': f'DNS resolution failed for {cleaned_host}: {str(e)}',
-            'open_ports_count': 0,
-            'ports': [],
-            'critical_findings': []
-        }
+    target_ip = check.ip
 
     port_results = []
     critical_findings = []
@@ -244,6 +235,7 @@ def audit_host_ports(host: str) -> Dict[str, Any]:
         'hostname': cleaned_host,
         'ip': target_ip,
         'error': None,
+        'restricted': False,
         'open_ports_count': open_count,
         'total_scanned': len(COMMON_PORTS),
         'hygiene_score': hygiene_score,

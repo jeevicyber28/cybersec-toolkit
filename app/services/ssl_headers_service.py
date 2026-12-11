@@ -1,4 +1,3 @@
-import ipaddress
 import socket
 import ssl
 import urllib.request
@@ -6,26 +5,9 @@ import urllib.parse
 from datetime import datetime, timezone
 from typing import Dict, Any, List
 
+from app.services.network_guard import validate_scan_target
 
-def _is_blocked_metadata_host(hostname: str) -> bool:
-    """Block link-local cloud metadata endpoints (e.g. 169.254.169.254) from outbound probes."""
-    if not hostname:
-        return True
-    try:
-        ip_obj = ipaddress.ip_address(hostname)
-        return ip_obj.is_link_local or ip_obj.is_multicast
-    except ValueError:
-        pass
-    try:
-        for info in socket.getaddrinfo(hostname, None):
-            ip_obj = ipaddress.ip_address(info[4][0])
-            if ip_obj.is_link_local or ip_obj.is_multicast:
-                return True
-    except OSError:
-        return False
-    return False
-
-def analyze_headers_and_ssl(target: str, timeout: int = 5) -> Dict[str, Any]:
+def analyze_headers_and_ssl(target: str, timeout: int = 5, allow_private: bool = True) -> Dict[str, Any]:
     """
     Audits HTTP Security Headers and SSL/TLS certificate configurations.
     Returns scores, grades, certificate details, and actionable remediation tips.
@@ -49,15 +31,27 @@ def analyze_headers_and_ssl(target: str, timeout: int = 5) -> Dict[str, Any]:
         'grade': 'A+',
         'warnings': [],
         'recommendations': [],
-        'error': None
+        'error': None,
+        'restricted': False
     }
 
-    if parsed.scheme not in ('http', 'https') or not hostname or _is_blocked_metadata_host(hostname):
+    if parsed.scheme not in ('http', 'https') or not hostname:
         results['score'] = 0
         results['grade'] = 'F'
         results['grade_class'] = 'danger'
-        results['error'] = 'Unsupported scheme or restricted link-local/metadata target.'
+        results['restricted'] = True
+        results['error'] = 'Unsupported URL scheme or missing hostname.'
         results['warnings'].append(results['error'])
+        return results
+
+    check = validate_scan_target(hostname, allow_private=allow_private)
+    if check.restricted:
+        results['score'] = 0
+        results['grade'] = 'F'
+        results['grade_class'] = 'danger'
+        results['restricted'] = True
+        results['error'] = check.reason
+        results['warnings'].append(check.reason)
         return results
 
     # 1. Inspect HTTP Security Headers

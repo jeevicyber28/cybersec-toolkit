@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, flash
+from flask import Blueprint, render_template, request, flash, current_app
 from flask_login import current_user
 from app.services.port_scanner_service import audit_host_ports
 from app.models import ScanHistory
@@ -16,7 +16,8 @@ def index():
         if not target_input:
             flash('Please enter a valid hostname or IP address.', 'warning')
         else:
-            result = audit_host_ports(target_input)
+            allow_private = bool(current_app.config.get('ALLOW_PRIVATE_NETWORK_SCANS', True))
+            result = audit_host_ports(target_input, allow_private=allow_private)
 
             if result.get('error'):
                 flash(result['error'], 'danger')
