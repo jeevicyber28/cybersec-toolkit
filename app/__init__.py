@@ -13,6 +13,17 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
 
+    is_prod = os.environ.get('FLASK_ENV') == 'production' or app.config.get('ENV') == 'production'
+    if is_prod and not app.config.get('TESTING'):
+        secret = app.config.get('SECRET_KEY')
+        if not secret or secret == Config.DEFAULT_DEV_SECRET_KEY:
+            raise RuntimeError(
+                'SECRET_KEY environment variable must be set to a strong non-default value in production.'
+            )
+
+    from app.services.rate_limiter import SlidingWindowRateLimiter
+    app.extensions['api_rate_limiter'] = SlidingWindowRateLimiter()
+
     # Ensure required data directories exist
     os.makedirs(os.path.join(app.root_path, '..', 'data'), exist_ok=True)
     os.makedirs(os.path.join(app.root_path, 'static', 'uploads'), exist_ok=True)
