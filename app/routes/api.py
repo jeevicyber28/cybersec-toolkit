@@ -8,6 +8,7 @@ from app.services.ml_engine import PhishingMLEngine
 from app.services.email_parser import analyze_email
 from app.services.qr_service import scan_qr_and_analyze
 from app.services.password_service import query_hibp_range
+from app.services.rate_limiter import rate_limit
 from app.services.safety_score import calculate_user_safety_metrics
 
 api_bp = Blueprint('api', __name__)
@@ -27,6 +28,7 @@ def docs():
     return render_template('api_docs.html')
 
 @api_bp.route('/v1/scan-url', methods=['POST'])
+@rate_limit
 def scan_url():
     data = request.get_json(silent=True) or request.form
     url = data.get('url', '').strip()
@@ -61,6 +63,7 @@ def scan_url():
     })
 
 @api_bp.route('/v1/scan-email', methods=['POST'])
+@rate_limit
 def scan_email_api():
     data = request.get_json(silent=True) or request.form
     raw_content = data.get('raw_email', '').strip()
@@ -92,6 +95,7 @@ def scan_email_api():
     })
 
 @api_bp.route('/v1/scan-qr', methods=['POST'])
+@rate_limit
 def scan_qr_api():
     file = request.files.get('qr_image')
     if not file:
@@ -126,6 +130,7 @@ def scan_qr_api():
     })
 
 @api_bp.route('/v1/pwned-range/<prefix>', methods=['GET'])
+@rate_limit
 def pwned_range(prefix):
     """
     K-Anonymity endpoint.
@@ -153,13 +158,17 @@ def safety_score():
     return jsonify({'status': 'success', 'metrics': metrics})
 
 @api_bp.route('/v1/scan-ssl-headers', methods=['POST'])
+@rate_limit
 def scan_ssl_headers_api():
     from app.services.ssl_headers_service import analyze_headers_and_ssl
     data = request.get_json(silent=True) or request.form
     target = data.get('target', '').strip()
     if not target:
         return jsonify({'error': 'Missing required parameter: target'}), 400
-    res = analyze_headers_and_ssl(target)
+    allow_private = bool(current_app.config.get('ALLOW_PRIVATE_NETWORK_SCANS', True))
+    res = analyze_headers_and_ssl(target, allow_private=allow_private)
+    if res.get('restricted'):
+        return jsonify({'status': 'error', 'error': res.get('error'), 'data': res}), 403
     return jsonify({'status': 'success', 'data': res})
 
 @api_bp.route('/v1/hash-generate', methods=['POST'])
@@ -181,16 +190,21 @@ def hash_identify_api():
     return jsonify({'status': 'success', 'matches': res})
 
 @api_bp.route('/v1/scan-ports', methods=['POST'])
+@rate_limit
 def scan_ports_api():
     from app.services.port_scanner_service import audit_host_ports
     data = request.get_json(silent=True) or request.form
     host = data.get('host', '').strip()
     if not host:
         return jsonify({'error': 'Missing required parameter: host'}), 400
-    res = audit_host_ports(host)
+    allow_private = bool(current_app.config.get('ALLOW_PRIVATE_NETWORK_SCANS', True))
+    res = audit_host_ports(host, allow_private=allow_private)
+    if res.get('restricted'):
+        return jsonify({'status': 'error', 'error': res.get('error'), 'data': res}), 403
     return jsonify({'status': 'success', 'data': res})
 
 @api_bp.route('/v1/scan-ip-intel', methods=['POST'])
+@rate_limit
 def scan_ip_intel_api():
     from app.services.ip_intel_service import analyze_ip_and_domain
     data = request.get_json(silent=True) or request.form
