@@ -1,9 +1,18 @@
+from urllib.parse import urlparse
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_user, logout_user, login_required, current_user
 from app import db
 from app.models import User
 
 auth_bp = Blueprint('auth', __name__)
+
+
+def _is_safe_next_url(target: str) -> bool:
+    """Allow only local relative paths, rejecting scheme/netloc/protocol-relative redirects."""
+    if not target or not target.startswith('/') or target.startswith('//') or '\\' in target:
+        return False
+    parsed = urlparse(target)
+    return not parsed.scheme and not parsed.netloc
 
 @auth_bp.route('/register', methods=['GET', 'POST'])
 def register():
@@ -69,8 +78,8 @@ def login():
         if user and user.check_password(password):
             login_user(user, remember=remember)
             flash(f'Welcome back, {user.username}!', 'success')
-            next_page = request.args.get('next')
-            return redirect(next_page if next_page and next_page.startswith('/') else url_for('main.dashboard'))
+            next_page = request.args.get('next', '')
+            return redirect(next_page if _is_safe_next_url(next_page) else url_for('main.dashboard'))
         else:
             flash('Invalid username/email or password.', 'danger')
 

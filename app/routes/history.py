@@ -1,4 +1,5 @@
 import json
+import re
 from flask import (
     Blueprint, render_template, request, redirect, url_for,
     flash, jsonify, make_response, send_file
@@ -63,8 +64,9 @@ def export_json():
     scans = ScanHistory.query.filter_by(user_id=current_user.id).order_by(ScanHistory.created_at.desc()).all()
     data = [s.to_dict() for s in scans]
     
+    safe_user = re.sub(r'[^A-Za-z0-9._-]+', '_', current_user.username) or 'user'
     response = make_response(json.dumps(data, indent=2))
-    response.headers['Content-Disposition'] = f'attachment; filename=cybersec_audit_{current_user.username}.json'
+    response.headers['Content-Disposition'] = f'attachment; filename=cybersec_audit_{safe_user}.json'
     response.headers['Content-Type'] = 'application/json'
     return response
 
@@ -81,9 +83,10 @@ def export_pdf():
         safety_score=metrics.get('safety_score', 85)
     )
 
+    safe_user = re.sub(r'[^A-Za-z0-9._-]+', '_', current_user.username) or 'user'
     return send_file(
         io.BytesIO(pdf_bytes),
         mimetype='application/pdf',
         as_attachment=True,
-        download_name=f'cybersec_report_{current_user.username}.pdf'
+        download_name=f'cybersec_report_{safe_user}.pdf'
     )
