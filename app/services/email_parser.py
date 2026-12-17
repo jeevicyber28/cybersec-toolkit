@@ -1,3 +1,4 @@
+from datetime import timezone
 import re
 import email
 from email.utils import parseaddr, parsedate_to_datetime
@@ -95,6 +96,10 @@ def parse_received_hops(msg):
             raw_time = parts[1].strip()
             try:
                 dt = parsedate_to_datetime(raw_time)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                else:
+                    dt = dt.astimezone(timezone.utc)
                 timestamp_str = dt.strftime('%Y-%m-%d %H:%M:%S UTC')
                 if prev_dt and dt >= prev_dt:
                     delay_seconds = int((dt - prev_dt).total_seconds())
