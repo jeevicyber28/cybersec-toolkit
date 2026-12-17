@@ -24,6 +24,11 @@ class SlidingWindowRateLimiter:
         self, key: str, *, limit: int, window_seconds: int = 60
     ) -> Tuple[bool, int, int]:
         """Record a request if under limit; return (allowed, remaining, retry_after_sec)."""
+        if limit <= 0:
+            raise ValueError("limit must be greater than zero")
+        if window_seconds <= 0:
+            raise ValueError("window_seconds must be greater than zero")
+
         now = time.monotonic()
         cutoff = now - window_seconds
 
@@ -38,15 +43,24 @@ class SlidingWindowRateLimiter:
 
             bucket.append(now)
             remaining = max(0, limit - len(bucket))
+
+            # Evict stale idle keys periodically so memory remains bounded.
+            if len(self._hits) > 256:
+                stale = [k for k, q in self._hits.items() if not q or q[-1] <= cutoff]
+                for k in stale:
+                    self._hits.pop(k, None)
+
             return True, remaining, 0
 
 
 def _client_rate_key() -> str:
-    api_key = request.headers.get("X-API-Key") or request.args.get("api_key")
+    api_key = (request.headers.get("X-API-Key") or request.args.get("api_key") or "").strip()
     if api_key:
         digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
         return f"key:{digest}"
-    return f"ip:{request.remote_addr or 'local'}"
+    forwarded_for = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    client_ip = forwarded_for or request.remote_addr or "local"
+    return f"ip:{client_ip}"
 
 
 def rate_limit(fn):
