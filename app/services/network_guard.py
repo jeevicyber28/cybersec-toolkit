@@ -19,6 +19,8 @@ class TargetValidationResult:
 def _classify_disallowed_ip(
     ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_private: bool
 ) -> Optional[str]:
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
     if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
         return "Link-local, multicast, and unspecified targets are restricted."
     if not allow_private and (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_reserved):
