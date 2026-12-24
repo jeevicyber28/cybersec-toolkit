@@ -16,23 +16,43 @@ class TargetValidationResult:
     restricted: bool
 
 
+def _iter_embedded_ips(
+    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """Extract the IP itself plus any embedded IPv4 addresses (mapped, 6to4, Teredo)."""
+    candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [ip_obj]
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        if ip_obj.ipv4_mapped is not None:
+            candidates.append(ip_obj.ipv4_mapped)
+        if ip_obj.sixtofour is not None:
+            candidates.append(ip_obj.sixtofour)
+        if ip_obj.teredo is not None:
+            server, client = ip_obj.teredo
+            candidates.extend([server, client])
+    return candidates
+
+
 def _classify_disallowed_ip(
     ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_private: bool
 ) -> Optional[str]:
-    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
-        ip_obj = ip_obj.ipv4_mapped
-    if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
-        return "Link-local, multicast, and unspecified targets are restricted."
-    if not allow_private and (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_reserved):
-        return "Scanning RFC 1918 private, loopback, or reserved targets is disabled in this environment."
+    for candidate in _iter_embedded_ips(ip_obj):
+        if candidate.is_link_local or candidate.is_multicast or candidate.is_unspecified:
+            return "Link-local, multicast, and unspecified targets are restricted."
+        if not allow_private and (candidate.is_private or candidate.is_loopback or candidate.is_reserved):
+            return "Scanning RFC 1918 private, loopback, or reserved targets is disabled in this environment."
     return None
 
 
 def validate_scan_target(
     hostname: str, *, allow_private: bool = True
 ) -> TargetValidationResult:
-    """Resolve hostname/IP and enforce link-local and optional private-network restrictions."""
-    cleaned = (hostname or "").strip().strip("[]")
+    """Resolve hostname/IP and enforce link-local, tunneled-IPv4, and optional private-network restrictions."""
+    if not isinstance(hostname, str):
+        return TargetValidationResult(False, None, "Invalid or empty target host.", False)
+    if any(ch in hostname for ch in ("\x00", "\r", "\n")):
+        return TargetValidationResult(False, None, "Target host contains invalid control characters.", True)
+
+    cleaned = hostname.strip().strip("[]")
     if not cleaned:
         return TargetValidationResult(False, None, "Invalid or empty target host.", False)
 

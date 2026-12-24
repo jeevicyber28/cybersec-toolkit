@@ -22,8 +22,10 @@ def query_hibp_range(prefix_5):
     Takes STRICTLY the first 5 hexadecimal characters of SHA-1 hash.
     Never accepts or logs plain passwords.
     """
-    prefix = prefix_5.strip().upper()
-    if not re.match(r'^[0-9A-F]{5}$', prefix):
+    if not isinstance(prefix_5, str):
+        return False, "Invalid prefix. Must be exactly 5 hexadecimal characters."
+    prefix = prefix_5.upper()
+    if not re.fullmatch(r'[0-9A-F]{5}', prefix):
         return False, "Invalid prefix. Must be exactly 5 hexadecimal characters."
 
     url = f"https://api.pwnedpasswords.com/range/{prefix}"
