@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import re
 from typing import Dict, Any, List, Optional
 
@@ -18,12 +19,22 @@ def generate_hashes(data: bytes) -> Dict[str, str]:
         'blake2b': hashlib.blake2b(data).hexdigest()
     }
 
-def identify_hash(raw_hash: str) -> List[Dict[str, Any]]:
+def identify_hash(raw_hash: Optional[str]) -> List[Dict[str, Any]]:
     """
     Analyzes an unknown hash string and infers possible cryptographic algorithms,
     bit lengths, and collision/security postures.
     """
-    h = raw_hash.strip().lower()
+    h = (raw_hash or '').strip().lower()
+    if not h:
+        return [{
+            'algorithm': 'Empty Input',
+            'category': 'Unknown',
+            'length_bits': 0,
+            'security_level': 'No Hash Provided',
+            'status_class': 'warning',
+            'notes': 'Provide a raw hexadecimal digest or modular crypt hash string to identify.'
+        }]
+
     matches: List[Dict[str, Any]] = []
 
     # Signature-based prefixes
@@ -251,22 +262,24 @@ def identify_hash(raw_hash: str) -> List[Dict[str, Any]]:
 
     return matches
 
-def verify_file_checksum(file_bytes: bytes, expected_hash: str) -> Dict[str, Any]:
+def verify_file_checksum(file_bytes: bytes, expected_hash: Optional[str]) -> Dict[str, Any]:
     """
-    Compares uploaded file checksum against expected vendor hash and identifies matching algorithm.
+    Compares uploaded file checksum against expected vendor hash in constant time
+    and identifies the matching algorithm.
     """
-    expected = expected_hash.strip().lower()
+    expected = (expected_hash or '').strip().lower()
     computed = generate_hashes(file_bytes)
 
-    for algo, val in computed.items():
-        if val.lower() == expected:
-            return {
-                'match': True,
-                'algorithm': algo.upper(),
-                'computed_hash': val,
-                'expected_hash': expected,
-                'message': f'Checksum Verified! File matches expected {algo.upper()} digest perfectly.'
-            }
+    if expected:
+        for algo, val in computed.items():
+            if hmac.compare_digest(val.lower(), expected):
+                return {
+                    'match': True,
+                    'algorithm': algo.upper(),
+                    'computed_hash': val,
+                    'expected_hash': expected,
+                    'message': f'Checksum Verified! File matches expected {algo.upper()} digest perfectly.'
+                }
 
     # If no match
     inferred = identify_hash(expected)
